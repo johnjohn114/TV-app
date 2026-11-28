@@ -97,7 +97,6 @@ jobs:
             --with-android-package-name="org.documentfoundation.libreoffice" \
             --with-android-ndk="$ANDROID_NDK_HOME" \
             --with-android-sdk="$ANDROID_HOME" \
-            --with-android-api-level=21 \
             --with-distro=LibreOfficeAndroid \
             --enable-android-editing
 
