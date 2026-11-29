@@ -1,6 +1,9 @@
 name: LibreOffice API 21 ARM64 Editing APK PoC
 
 on:
+  push:
+    branches:
+      - research/26.5.0-office-engine-arm32
   workflow_dispatch:
 
 permissions:
