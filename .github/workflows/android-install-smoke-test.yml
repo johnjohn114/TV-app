@@ -26,20 +26,55 @@ jobs:
           mkdir -p latest
           mv cmdline-tools/* latest/
           echo "ANDROID_HOME=$HOME/android-sdk" >> "$GITHUB_ENV"
-          echo "$HOME/android-sdk/platform-tools" >> "$GITHUB_PATH"
-          echo "$HOME/android-sdk/build-tools/35.0.0" >> "$GITHUB_PATH"
+          echo "ANDROID_SDK_ROOT=$HOME/android-sdk" >> "$GITHUB_ENV"
           yes | "$HOME/android-sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$HOME/android-sdk" --licenses >/dev/null || true
           "$HOME/android-sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$HOME/android-sdk" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
-      - name: Create minimal API21 app
+      - name: Create isolated Gradle Android project
         run: |
-          mkdir -p app/src/main/java/com/oldtv/installcheck
+          mkdir -p app/src/main/java/com/oldtv/installcheck app/src/arm32/jniLibs/armeabi-v7a app/src/arm64/jniLibs/arm64-v8a
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = 'OldTVNativeSmokeTest'
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.6.1' apply false
+          }
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.oldtv.installcheck'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'com.oldtv.installcheck'
+                  minSdk 21
+                  targetSdk 22
+                  versionCode 1
+                  versionName '1.0'
+              }
+              flavorDimensions += 'abi'
+              productFlavors {
+                  arm32 { dimension 'abi'; applicationIdSuffix '.native32' }
+                  arm64 { dimension 'abi'; applicationIdSuffix '.native64' }
+              }
+              sourceSets {
+                  arm32 { jniLibs.srcDirs = ['src/arm32/jniLibs'] }
+                  arm64 { jniLibs.srcDirs = ['src/arm64/jniLibs'] }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_1_8
+                  targetCompatibility JavaVersion.VERSION_1_8
+              }
+          }
+          EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-              package="com.oldtv.installcheck">
-              <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="22" />
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-feature android:name="android.software.leanback" android:required="false" />
-              <application android:label="OldTV 安裝測試" android:theme="@android:style/Theme.Material.Light.NoActionBar">
-                  <activity android:name="com.oldtv.installcheck.MainActivity" android:label="OldTV 安裝測試" android:exported="true">
+              <application android:label="OldTV 原生函式庫測試" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity android:name=".MainActivity" android:label="OldTV 原生函式庫測試" android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
@@ -57,57 +92,43 @@ jobs:
           import android.view.Gravity;
           import android.widget.TextView;
           public class MainActivity extends Activity {
+              static { System.loadLibrary("smoketest"); }
+              private static native int tv_native_smoke_test();
               @Override public void onCreate(Bundle state) {
                   super.onCreate(state);
                   TextView view = new TextView(this);
                   view.setGravity(Gravity.CENTER);
-                  view.setTextSize(26);
+                  view.setTextSize(24);
                   view.setPadding(32, 32, 32, 32);
                   String abi = Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "unknown";
-                  view.setText("OldTV 原生函式庫測試\n\n若看到此畫面，代表 APK 已安裝並成功開啟。\n\nAndroid API：" + Build.VERSION.SDK_INT + "\n裝置 ABI：" + abi);
+                  view.setText("OldTV 原生函式庫測試成功\n\nAndroid API：" + Build.VERSION.SDK_INT + "\n裝置 ABI：" + abi + "\nNative 回傳值：" + tv_native_smoke_test());
                   setContentView(view);
               }
           }
           EOF
-      - name: Build native ABI test APKs
-        run: |
-          SDK="$ANDROID_HOME/platforms/android-35/android.jar"
-          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          printf '#include <jni.h>\nJNIEXPORT jint JNICALL Java_com_oldtv_installcheck_MainActivity_tv_1native_1smoke_1test(JNIEnv* env, jclass cls) { return 2105; }\n' > smoke.c
           NDK="$ANDROID_HOME/ndk/27.2.12479018"
           CLANG="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          mkdir -p build/classes build/dex build/native
-          javac -source 8 -target 8 -bootclasspath "$SDK" -d build/classes app/src/main/java/com/oldtv/installcheck/MainActivity.java
-          "$BUILD_TOOLS/d8" --min-api 21 --lib "$SDK" --output build/dex build/classes/com/oldtv/installcheck/MainActivity.class
-          printf 'int tv_native_smoke_test(void) { return 21; }\n' > build/native/smoke.c
-          "$CLANG/armv7a-linux-androideabi21-clang" -shared -fPIC build/native/smoke.c -o build/native/libsmoke32.so
-          "$CLANG/aarch64-linux-android21-clang" -shared -fPIC build/native/smoke.c -o build/native/libsmoke64.so
-          keytool -genkeypair -keystore build/test.keystore -storepass android -keypass android -alias test -dname "CN=OldTV Test" -keyalg RSA -keysize 2048 -validity 10000
-          build_one() {
-            ABI="$1"
-            PKG="$2"
-            LIB="$3"
-            OUT="$4"
-            sed "s/package=\"com.oldtv.installcheck\"/package=\"$PKG\"/" app/src/main/AndroidManifest.xml > "build/$OUT.xml"
-            "$BUILD_TOOLS/aapt" package -f -M "build/$OUT.xml" -I "$SDK" --min-sdk-version 21 --target-sdk-version 22 -F "build/$OUT-unsigned.apk"
-            echo "Checking manifest immediately after aapt packaging"
-            unzip -l "build/$OUT-unsigned.apk"
-            unzip -l "build/$OUT-unsigned.apk" | grep -q 'AndroidManifest.xml'
-            (cd build/dex && zip -q "../$OUT-unsigned.apk" classes.dex)
-            mkdir -p "build/lib/$ABI"
-            cp "$LIB" "build/lib/$ABI/libsmoketest.so"
-            (cd build && zip -q "$OUT-unsigned.apk" "lib/$ABI/libsmoketest.so")
-            "$BUILD_TOOLS/zipalign" -f 4 "build/$OUT-unsigned.apk" "build/$OUT-aligned.apk"
-            "$BUILD_TOOLS/apksigner" sign --ks build/test.keystore --ks-pass pass:android --key-pass pass:android --out "build/$OUT.apk" "build/$OUT-aligned.apk"
-            "$BUILD_TOOLS/apksigner" verify --verbose "build/$OUT.apk"
-            unzip -l "build/$OUT.apk" | grep -q 'AndroidManifest.xml'
-            "$BUILD_TOOLS/aapt" dump badging "build/$OUT.apk"
-          }
-          build_one "armeabi-v7a" "com.oldtv.installcheck.native32" "build/native/libsmoke32.so" "OldTV-Native-SmokeTest-ARM32-API21"
-          build_one "arm64-v8a" "com.oldtv.installcheck.native64" "build/native/libsmoke64.so" "OldTV-Native-SmokeTest-ARM64-API21"
+          "$CLANG/armv7a-linux-androideabi21-clang" -shared -fPIC smoke.c -o app/src/arm32/jniLibs/armeabi-v7a/libsmoketest.so
+          "$CLANG/aarch64-linux-android21-clang" -shared -fPIC smoke.c -o app/src/arm64/jniLibs/arm64-v8a/libsmoketest.so
+      - name: Build APKs with Android Gradle Plugin
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo gradle.zip https://services.gradle.org/distributions/gradle-8.7-bin.zip
+          unzip -q gradle.zip
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/gradle-8.7/bin/gradle" --no-daemon --stacktrace assembleArm32Debug assembleArm64Debug
+          mkdir -p build/verified
+          cp app/build/outputs/apk/arm32/debug/app-arm32-debug.apk build/verified/OldTV-Native-SmokeTest-ARM32-API21.apk
+          cp app/build/outputs/apk/arm64/debug/app-arm64-debug.apk build/verified/OldTV-Native-SmokeTest-ARM64-API21.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose build/verified/OldTV-Native-SmokeTest-ARM32-API21.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose build/verified/OldTV-Native-SmokeTest-ARM64-API21.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging build/verified/OldTV-Native-SmokeTest-ARM32-API21.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging build/verified/OldTV-Native-SmokeTest-ARM64-API21.apk
+          unzip -l build/verified/OldTV-Native-SmokeTest-ARM32-API21.apk | grep 'lib/armeabi-v7a/libsmoketest.so'
+          unzip -l build/verified/OldTV-Native-SmokeTest-ARM64-API21.apk | grep 'lib/arm64-v8a/libsmoketest.so'
       - uses: actions/upload-artifact@v4
         with:
           name: OldTV-Native-SmokeTests-API21
-          path: |
-            build/OldTV-Native-SmokeTest-ARM32-API21.apk
-            build/OldTV-Native-SmokeTest-ARM64-API21.apk
+          path: build/verified/*.apk
           retention-days: 14
