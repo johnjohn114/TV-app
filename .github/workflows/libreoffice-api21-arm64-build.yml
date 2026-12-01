@@ -87,7 +87,7 @@ jobs:
           popd
           mkdir -p instdir/program/classes
           touch instdir/program/classes/{java_uno.jar,juh.jar,jurt.jar,ridl.jar,unoloader.jar,unoil.jar}
-          make liboSettings.gradle versionCode=123
+          make -C android/source liboSettings.gradle versionCode=123
 
       - name: Build LibreOffice native core and editing APK
         working-directory: libreoffice
