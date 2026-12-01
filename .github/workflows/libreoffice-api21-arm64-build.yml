@@ -71,7 +71,18 @@ jobs:
           sed -i -e '/rm /d' -e '/gradlew/d' android/source/Makefile
           sed -i -e '/maven {/I,+2 d' android/source/build.gradle
           sed -i -e '/debug/d' android/CustomTarget_lo_android.mk
-          sed -i -e '/ICECREAM_RUN/i CLASSPATH=/usr/share/java/servlet-api.jar \\\\' external/hsqldb/ExternalProject_hsqldb.mk
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("external/hsqldb/ExternalProject_hsqldb.mk")
+          s = p.read_text()
+          needle = "\t\t$(ICECREAM_RUN)"
+          insert = "\t\tCLASSPATH=/usr/share/java/servlet-api.jar \\\n"
+          if "CLASSPATH=/usr/share/java/servlet-api.jar" not in s:
+              if needle not in s:
+                  raise SystemExit("Could not find HSQLDB ANT command insertion point")
+              s = s.replace(needle, insert + needle, 1)
+          p.write_text(s)
+          PY
           ./autogen.sh --enable-release-build --with-vendor=F-Droid \
             --with-android-package-name="org.documentfoundation.libreoffice" \
             --with-android-ndk="$NDK" --with-android-sdk="$SDK" \
