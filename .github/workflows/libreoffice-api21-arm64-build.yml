@@ -1,6 +1,9 @@
 name: LibreOffice API 21 ARM64 Editing APK PoC
 
 on:
+  push:
+    branches:
+      - research/libreoffice-install-diagnostic
   workflow_dispatch:
 
 permissions:
@@ -21,6 +24,15 @@ jobs:
           ref: cd7284b4cbbfeb507e630c1aac019f4157393acb
           path: libreoffice
           fetch-depth: 1
+
+      - name: Apply Android 5 install compatibility diagnostics
+        working-directory: libreoffice
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's/targetSdkVersion 35/targetSdkVersion 22/' android/source/build.gradle
+          sed -i 's/installLocation: "preferExternal"/installLocation: "internalOnly"/' android/source/build.gradle
+          grep -nE 'targetSdkVersion|installLocation' android/source/build.gradle
 
       - name: Install native build dependencies
         run: |
