@@ -115,6 +115,8 @@ jobs:
           popd
           rm -rf workdir instdir
           make versionCode=123
+          # The top-level make builds the native core; invoke the Android Gradle APK target explicitly.
+          make -C android/source build-gradle versionCode=123
 
       - name: Locate and validate APK
         working-directory: libreoffice
