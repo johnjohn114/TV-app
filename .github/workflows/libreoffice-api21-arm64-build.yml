@@ -75,10 +75,10 @@ jobs:
           from pathlib import Path
           p = Path("android/source/Makefile")
           s = p.read_text()
-          old = "ifeq ($(BUILDDIR),)"
-          new = "ifeq ($(INSTDIR),)"
+          old = "ifeq ($(INSTDIR),)"
+          new = "ifeq ($(BUILDDIR),)"
           if old not in s:
-              raise SystemExit("Could not find Android Makefile config guard")
+              raise SystemExit("Could not find Android Makefile config guard to restore")
           s = s.replace(old, new, 1)
           anchor = "BOOTSTRAPDIR=../Bootstrap\n"
           export = ("export INSTDIR WORKDIR OS LIBO_LIB_FOLDER "
@@ -135,7 +135,10 @@ jobs:
           rm -rf workdir instdir
           make versionCode=123
           # The top-level make builds the native core; invoke the Android Gradle APK target explicitly.
-          make -C android/source build-gradle versionCode=123
+          # Pass the build-tree paths explicitly: this is a fresh make process and
+          # make variables from the top-level invocation are not inherited by it.
+          make -C android/source build-gradle versionCode=123 \
+            INSTDIR="$PWD/instdir" WORKDIR="$PWD/workdir" OS=ANDROID LIBO_LIB_FOLDER=lib
 
       - name: Locate and validate APK
         working-directory: libreoffice
