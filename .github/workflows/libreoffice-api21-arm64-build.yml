@@ -73,6 +73,25 @@ jobs:
           sed -i -e '/debug/d' android/CustomTarget_lo_android.mk
           python3 - <<'PY'
           from pathlib import Path
+          p = Path("android/source/Makefile")
+          s = p.read_text()
+          old = "ifeq ($(BUILDDIR),)"
+          new = "ifeq ($(INSTDIR),)"
+          if old not in s:
+              raise SystemExit("Could not find Android Makefile config guard")
+          s = s.replace(old, new, 1)
+          anchor = "BOOTSTRAPDIR=../Bootstrap\n"
+          export = ("export INSTDIR WORKDIR OS LIBO_LIB_FOLDER "
+                    "EBOOK_LIBS FREEHAND_LIBS HARFBUZZ_LIBS HUNSPELL_LIBS "
+                    "HYPHEN_LIB MYTHES_LIBS\n")
+          if export not in s:
+              if anchor not in s:
+                  raise SystemExit("Could not find Android Makefile export insertion point")
+              s = s.replace(anchor, anchor + export, 1)
+          p.write_text(s)
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
           p = Path("external/hsqldb/ExternalProject_hsqldb.mk")
           s = p.read_text()
           needle = "\t\t$(ICECREAM_RUN)"
