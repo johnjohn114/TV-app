@@ -77,9 +77,11 @@ jobs:
           s = p.read_text()
           old = "ifeq ($(INSTDIR),)"
           new = "ifeq ($(BUILDDIR),)"
-          if old not in s:
-              raise SystemExit("Could not find Android Makefile config guard to restore")
-          s = s.replace(old, new, 1)
+          # Accept either the pinned upstream guard or an earlier patched copy.
+          if old in s:
+              s = s.replace(old, new, 1)
+          elif new not in s:
+              raise SystemExit("Unrecognized Android Makefile config guard")
           anchor = "BOOTSTRAPDIR=../Bootstrap\n"
           export = ("export INSTDIR WORKDIR OS LIBO_LIB_FOLDER "
                     "EBOOK_LIBS FREEHAND_LIBS HARFBUZZ_LIBS HUNSPELL_LIBS "
