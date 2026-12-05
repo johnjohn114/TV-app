@@ -140,7 +140,8 @@ jobs:
           # Pass the build-tree paths explicitly: this is a fresh make process and
           # make variables from the top-level invocation are not inherited by it.
           make -C android/source build-gradle versionCode=123 \
-            INSTDIR="$PWD/instdir" WORKDIR="$PWD/workdir" OS=ANDROID LIBO_LIB_FOLDER=lib
+            INSTDIR="$PWD/instdir" WORKDIR="$PWD/workdir" OS=ANDROID LIBO_LIB_FOLDER=lib \
+            ALL_STATIC_LIBS=
 
       - name: Locate and validate APK
         working-directory: libreoffice
