@@ -137,10 +137,15 @@ jobs:
           rm -rf workdir instdir
           make versionCode=123
           # The top-level make builds the native core; invoke the Android Gradle APK target explicitly.
-          # Pass the build-tree paths explicitly: this is a fresh make process and
-          # make variables from the top-level invocation are not inherited by it.
+          # Pass build-tree paths to this fresh make process, but retain LIBO_LIB_FOLDER
+          # from config_host.mk (the previous hard-coded "lib" pointed at a directory
+          # that did not contain the Android NSS shared libraries).
+          echo "Configured LIBO_LIB_FOLDER:"
+          grep -E '^LIBO_LIB_FOLDER[[:space:]]*=' config_host.mk || true
+          echo "Built NSS library locations:"
+          find instdir -type f -name 'libnss3.so' -o -name 'libfreebl3.so' | head -20
           make -C android/source build-gradle versionCode=123 \
-            INSTDIR="$PWD/instdir" WORKDIR="$PWD/workdir" OS=ANDROID LIBO_LIB_FOLDER=lib \
+            INSTDIR="$PWD/instdir" WORKDIR="$PWD/workdir" OS=ANDROID \
             ALL_STATIC_LIBS=
 
       - name: Locate and validate APK
