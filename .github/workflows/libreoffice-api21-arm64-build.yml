@@ -144,14 +144,22 @@ jobs:
           grep -E '^LIBO_LIB_FOLDER[[:space:]]*=' config_host.mk || true
           echo "Built NSS library locations:"
           find instdir -type f -name 'libnss3.so' -o -name 'libfreebl3.so' | head -20
+          # LibreOffice's Android source has build.gradle but intentionally no
+          # settings.gradle. Without a local settings file, Gradle walks upward
+          # and incorrectly adopts the OldTV repository's root settings.gradle.kts.
+          # Create a standalone settings file BEFORE make invokes the wrapper.
+          cat > android/source/settings.gradle <<'GRADLE_SETTINGS'
+          rootProject.name = 'LibreOfficeAndroid'
+          GRADLE_SETTINGS
+          test -f android/source/settings.gradle
+          ! grep -q 'OldTV' android/source/settings.gradle
           make -C android/source build-gradle versionCode=123 \
             INSTDIR="$PWD/instdir" WORKDIR="$PWD/workdir" OS=ANDROID \
             ALL_STATIC_LIBS=
-          # LibreOffice's make target conditionally skips Gradle when ENABLE_JAVA
-          # is unset in the host config. Invoke the Android release flavor directly
-          # after build-gradle has prepared assets and linked native libraries.
+          # Explicitly build the editing release flavor as a deterministic check.
           cd android/source
-          ./gradlew --no-daemon -PcmdVersionCode=123 assembleStrippedUIEditingRelease
+          ./gradlew --no-daemon --settings-file settings.gradle \
+            -PcmdVersionCode=123 assembleStrippedUIEditingRelease
           cd ../..
 
       - name: Locate and validate APK
