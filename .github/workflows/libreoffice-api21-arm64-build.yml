@@ -32,7 +32,21 @@ jobs:
           set -euo pipefail
           sed -i 's/targetSdkVersion 35/targetSdkVersion 22/' android/source/build.gradle
           sed -i 's/installLocation: "preferExternal"/installLocation: "internalOnly"/' android/source/build.gradle
-          grep -nE 'targetSdkVersion|installLocation' android/source/build.gradle
+          # This sideload-only PoC must target API 22 for Android 5 compatibility.
+          # Suppress only the Play Store policy lint; do not raise targetSdk and
+          # change legacy runtime behavior on the television.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/source/build.gradle")
+          s = p.read_text()
+          marker = "        disable 'ExtraTranslation', 'MissingTranslation'\n"
+          if marker not in s:
+              raise SystemExit("Could not find LibreOffice lint disable insertion point")
+          if "ExpiredTargetSdkVersion" not in s:
+              s = s.replace(marker, marker + "        disable 'ExpiredTargetSdkVersion'\n", 1)
+          p.write_text(s)
+          PY
+          grep -nE 'targetSdkVersion|installLocation|ExpiredTargetSdkVersion' android/source/build.gradle
 
       - name: Install native build dependencies
         run: |
