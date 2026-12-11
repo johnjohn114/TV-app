@@ -204,6 +204,35 @@ jobs:
           unzip -Z1 "$ALIGNED" | grep -q 'lib/arm64-v8a/liblo-native-code.so'
           sha256sum "$ALIGNED"
           ls -lh "$ALIGNED"
+      - name: Align and sign standalone PoC for Android 5 testing
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="poc-output/LibreOffice-API21-ARM64-Editing-PoC.apk"
+          ALIGNED="poc-output/LibreOffice-API21-ARM64-Editing-PoC-aligned.apk"
+          test -f "$APK"
+          BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/35.0.0"
+          # Use a clearly test-only debug certificate. Android 5 requires v1
+          # signatures; v2 is added for newer Android versions.
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/oldtv-poc-debug.keystore" \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$APK" "$ALIGNED"
+          mv "$ALIGNED" "$APK"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$RUNNER_TEMP/oldtv-poc-debug.keystore" \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android \
+            --v1-signing-enabled true --v2-signing-enabled true \
+            --min-sdk-version 21 --out "$RUNNER_TEMP/oldtv-poc-signed.apk" "$APK"
+          mv "$RUNNER_TEMP/oldtv-poc-signed.apk" "$APK"
+          "$BUILD_TOOLS/zipalign" -c 4 "$APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          sha256sum "$APK"
+          ls -lh "$APK"
+
       - name: Upload standalone editing APK PoC
         uses: actions/upload-artifact@v4
         with:
