@@ -119,53 +119,24 @@ jobs:
           p.write_text(s)
           PY
           # Optimize Impress startup: avoid switching the active part once per slide
-          # merely to populate the navigation list. Presentation pages share the same
-          # canvas size; the initial active part is selected once in postLoad(). Keep
-          # Calc's per-sheet size refresh unchanged.
+          # merely to populate the navigation list. Keep Calc's per-sheet size refresh.
           python3 - <<'PY'
           from pathlib import Path
           p = Path("android/source/src/java/org/libreoffice/LOKitTileProvider.java")
           s = p.read_text()
-          old = """        if (mDocument.getDocumentType() != Document.DOCTYPE_TEXT) {
-                    int parts = mDocument.getParts();
-                    for (int i = 0; i < parts; i++) {
-                        String partName = mDocument.getPartName(i);
-
-                        if (partName.isEmpty()) {
-                            partName = getGenericPartName(i);
-                        }
-                        Log.i(LOGTAG, \\"resetParts: \\" + partName);
-                        mDocument.setPart(i);
-                        resetDocumentSize();
-                        final DocumentPartView partView = new DocumentPartView(i, partName);
-                        mContext.getDocumentPartView().add(partView);
-                    }
+          old = """                mDocument.setPart(i);
+                resetDocumentSize();
+          """
+          new = """                // Impress slides share a common canvas size; avoid repeated native
+                // part switches while building the slide navigation list. Calc still
+                // refreshes dimensions for each individual sheet.
+                if (mDocument.getDocumentType() != Document.DOCTYPE_PRESENTATION) {
+                    mDocument.setPart(i);
+                    resetDocumentSize();
                 }
           """
-          new = """        if (mDocument.getDocumentType() != Document.DOCTYPE_TEXT) {
-                    int parts = mDocument.getParts();
-                    boolean isPresentation = mDocument.getDocumentType() == Document.DOCTYPE_PRESENTATION;
-                    for (int i = 0; i < parts; i++) {
-                        String partName = mDocument.getPartName(i);
-
-                        if (partName.isEmpty()) {
-                            partName = getGenericPartName(i);
-                        }
-                        Log.i(LOGTAG, \\"resetParts: \\" + partName);
-                        // Impress slides use a shared page size. Do not switch the native
-                        // document's active slide for every entry in the navigation list.
-                        // Calc sheets retain the original per-sheet dimension refresh.
-                        if (!isPresentation) {
-                            mDocument.setPart(i);
-                            resetDocumentSize();
-                        }
-                        final DocumentPartView partView = new DocumentPartView(i, partName);
-                        mContext.getDocumentPartView().add(partView);
-                    }
-                }
-          """
-          if old not in s:
-              raise SystemExit("Could not find expected resetParts() block; refusing an unsafe patch")
+          if s.count(old) != 1:
+              raise SystemExit(f"Expected one part-switch block, found {s.count(old)}; refusing unsafe patch")
           s = s.replace(old, new, 1)
           p.write_text(s)
           PY
