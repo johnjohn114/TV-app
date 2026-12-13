@@ -122,16 +122,28 @@ jobs:
           # building the presentation navigation list. Preserve Calc sheet sizing.
           python3 - <<'PY'
           from pathlib import Path
-          import re
           p = Path("android/source/src/java/org/libreoffice/LOKitTileProvider.java")
           s = p.read_text()
-          pattern = re.compile(r"(?m)^(?P<indent>[ \\t]*)mDocument\\.setPart\\(i\\);\\n(?P=indent)resetDocumentSize\\(\\);$")
-          matches = list(pattern.finditer(s))
-          if len(matches) != 1:
-              raise SystemExit(f"Expected one native part-switch pair, found {len(matches)}; refusing unsafe patch")
-          replacement = """\\g<indent>// Presentation slides share a canvas size; avoid switching the native part for each slide.\n\\g<indent>if (mDocument.getDocumentType() != Document.DOCTYPE_PRESENTATION) {\n\\g<indent>    mDocument.setPart(i);\n\\g<indent>    resetDocumentSize();\n\\g<indent>}"""
-          s = pattern.sub(replacement, s, count=1)
+          old = "                mDocument.setPart(i);\\n                resetDocumentSize();"
+          new = """                // Presentation slides share a canvas size; avoid repeated native part switches.
+                if (mDocument.getDocumentType() != Document.DOCTYPE_PRESENTATION) {
+                    mDocument.setPart(i);
+                    resetDocumentSize();
+                }"""
+          count = s.count(old)
+          if count != 1:
+              raise SystemExit(f"Expected exactly one resetParts part-switch block, found {count}; refusing unsafe patch")
+          s = s.replace(old, new, 1)
           p.write_text(s)
+          # Verify the patch landed only in resetParts and preserves Calc sizing.
+          start = s.index("public void resetParts()")
+          end = s.index("public void renamePart", start)
+          body = s[start:end]
+          if "if (mDocument.getDocumentType() != Document.DOCTYPE_PRESENTATION)" not in body:
+              raise SystemExit("Presentation optimization verification failed")
+          if "mDocument.setPart(i);" not in body or "resetDocumentSize();" not in body:
+              raise SystemExit("Non-presentation part sizing was not preserved")
+          print(body)
           PY
           grep -n -A27 'public void resetParts' android/source/src/java/org/libreoffice/LOKitTileProvider.java
 
