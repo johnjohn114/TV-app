@@ -1,4 +1,4 @@
-name: LibreOffice API 21 ARM64 Editing APK PoC
+name: LibreOffice API 21 ARM64 PPTX Startup Optimization PoC
 
 on:
   push:
@@ -118,8 +118,61 @@ jobs:
               s = s.replace(needle, insert + needle, 1)
           p.write_text(s)
           PY
+          # Optimize Impress startup: avoid switching the active part once per slide
+          # merely to populate the navigation list. Presentation pages share the same
+          # canvas size; the initial active part is selected once in postLoad(). Keep
+          # Calc's per-sheet size refresh unchanged.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/source/src/java/org/libreoffice/LOKitTileProvider.java")
+          s = p.read_text()
+          old = """        if (mDocument.getDocumentType() != Document.DOCTYPE_TEXT) {
+                    int parts = mDocument.getParts();
+                    for (int i = 0; i < parts; i++) {
+                        String partName = mDocument.getPartName(i);
+
+                        if (partName.isEmpty()) {
+                            partName = getGenericPartName(i);
+                        }
+                        Log.i(LOGTAG, \\"resetParts: \\" + partName);
+                        mDocument.setPart(i);
+                        resetDocumentSize();
+                        final DocumentPartView partView = new DocumentPartView(i, partName);
+                        mContext.getDocumentPartView().add(partView);
+                    }
+                }
+          """
+          new = """        if (mDocument.getDocumentType() != Document.DOCTYPE_TEXT) {
+                    int parts = mDocument.getParts();
+                    boolean isPresentation = mDocument.getDocumentType() == Document.DOCTYPE_PRESENTATION;
+                    for (int i = 0; i < parts; i++) {
+                        String partName = mDocument.getPartName(i);
+
+                        if (partName.isEmpty()) {
+                            partName = getGenericPartName(i);
+                        }
+                        Log.i(LOGTAG, \\"resetParts: \\" + partName);
+                        // Impress slides use a shared page size. Do not switch the native
+                        // document's active slide for every entry in the navigation list.
+                        // Calc sheets retain the original per-sheet dimension refresh.
+                        if (!isPresentation) {
+                            mDocument.setPart(i);
+                            resetDocumentSize();
+                        }
+                        final DocumentPartView partView = new DocumentPartView(i, partName);
+                        mContext.getDocumentPartView().add(partView);
+                    }
+                }
+          """
+          if old not in s:
+              raise SystemExit("Could not find expected resetParts() block; refusing an unsafe patch")
+          s = s.replace(old, new, 1)
+          p.write_text(s)
+          PY
+          grep -n -A26 'public void resetParts' android/source/src/java/org/libreoffice/LOKitTileProvider.java
+
           ./autogen.sh --enable-release-build --with-vendor=F-Droid \
-            --with-android-package-name="org.documentfoundation.libreoffice" \
+            --with-android-package-name="org.documentfoundation.libreoffice.tvpoc.performance" \
             --with-android-ndk="$NDK" --with-android-sdk="$SDK" \
             --with-distro=LibreOfficeAndroidAarch64 --enable-android-editing
           make fetch
@@ -234,7 +287,7 @@ jobs:
       - name: Upload standalone editing APK PoC
         uses: actions/upload-artifact@v4
         with:
-          name: libreoffice-api21-arm64-editing-poc
+          name: libreoffice-api21-arm64-pptx-startup-poc
           path: poc-output/*.apk
           if-no-files-found: error
           retention-days: 14
