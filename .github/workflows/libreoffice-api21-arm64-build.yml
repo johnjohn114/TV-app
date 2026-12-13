@@ -118,29 +118,22 @@ jobs:
               s = s.replace(needle, insert + needle, 1)
           p.write_text(s)
           PY
-          # Optimize Impress startup: avoid switching the active part once per slide
-          # merely to populate the navigation list. Keep Calc's per-sheet size refresh.
+          # Optimize Impress startup: skip repeated native slide switches while
+          # building the presentation navigation list. Preserve Calc sheet sizing.
           python3 - <<'PY'
           from pathlib import Path
+          import re
           p = Path("android/source/src/java/org/libreoffice/LOKitTileProvider.java")
           s = p.read_text()
-          old = """                mDocument.setPart(i);
-                resetDocumentSize();
-          """
-          new = """                // Impress slides share a common canvas size; avoid repeated native
-                // part switches while building the slide navigation list. Calc still
-                // refreshes dimensions for each individual sheet.
-                if (mDocument.getDocumentType() != Document.DOCTYPE_PRESENTATION) {
-                    mDocument.setPart(i);
-                    resetDocumentSize();
-                }
-          """
-          if s.count(old) != 1:
-              raise SystemExit(f"Expected one part-switch block, found {s.count(old)}; refusing unsafe patch")
-          s = s.replace(old, new, 1)
+          pattern = re.compile(r"(?m)^(?P<indent>[ \\t]*)mDocument\\.setPart\\(i\\);\\n(?P=indent)resetDocumentSize\\(\\);$")
+          matches = list(pattern.finditer(s))
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one native part-switch pair, found {len(matches)}; refusing unsafe patch")
+          replacement = """\\g<indent>// Presentation slides share a canvas size; avoid switching the native part for each slide.\n\\g<indent>if (mDocument.getDocumentType() != Document.DOCTYPE_PRESENTATION) {\n\\g<indent>    mDocument.setPart(i);\n\\g<indent>    resetDocumentSize();\n\\g<indent>}"""
+          s = pattern.sub(replacement, s, count=1)
           p.write_text(s)
           PY
-          grep -n -A26 'public void resetParts' android/source/src/java/org/libreoffice/LOKitTileProvider.java
+          grep -n -A27 'public void resetParts' android/source/src/java/org/libreoffice/LOKitTileProvider.java
 
           ./autogen.sh --enable-release-build --with-vendor=F-Droid \
             --with-android-package-name="org.documentfoundation.libreoffice.tvpoc.performance" \
