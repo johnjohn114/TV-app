@@ -124,7 +124,7 @@ jobs:
           from pathlib import Path
           p = Path("android/source/src/java/org/libreoffice/LOKitTileProvider.java")
           s = p.read_text()
-          old = "                mDocument.setPart(i);\\n                resetDocumentSize();"
+          old = "                mDocument.setPart(i);" + chr(10) + "                resetDocumentSize();"
           new = """                // Presentation slides share a canvas size; avoid repeated native part switches.
                 if (mDocument.getDocumentType() != Document.DOCTYPE_PRESENTATION) {
                     mDocument.setPart(i);
