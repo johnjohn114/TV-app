@@ -147,6 +147,47 @@ jobs:
           PY
           grep -n -A27 'public void resetParts' android/source/src/java/org/libreoffice/LOKitTileProvider.java
 
+          # Add timing-only diagnostics around LibreOffice's synchronous startup stages.
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace_once(path, old, new):
+              p = Path(path)
+              s = p.read_text()
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f"{path}: expected one match, found {n}: {old[:100]!r}")
+              p.write_text(s.replace(old, new, 1))
+
+          tile = "android/source/src/java/org/libreoffice/LOKitTileProvider.java"
+          replace_once(tile,
+              "    private final long objectCreationTime = System.currentTimeMillis();",
+              "    private final long objectCreationTime = System.currentTimeMillis();\n    private boolean mLoggedFirstPaintTile = false;")
+          replace_once(tile,
+              "        mDocument = mOffice.documentLoad(\n",
+              "        final long documentLoadStarted = System.currentTimeMillis();\n        mDocument = mOffice.documentLoad(\n")
+          replace_once(tile,
+              '        Log.i(LOGTAG, "====> mDocument = " + mDocument);',
+              '        Log.i("LOStartupPerf", "documentLoad_total_ms=" + (System.currentTimeMillis() - documentLoadStarted));\n        Log.i(LOGTAG, "====> mDocument = " + mDocument);')
+          replace_once(tile,
+              "        if (mDocument != null)\n            mDocument.initializeForRendering();\n\n        if (checkDocument()) {\n            postLoad();\n            mIsReady = true;",
+              "        final long initializeStarted = System.currentTimeMillis();\n        if (mDocument != null)\n            mDocument.initializeForRendering();\n        Log.i(\"LOStartupPerf\", \"initializeForRendering_ms=\" + (System.currentTimeMillis() - initializeStarted));\n\n        final long checkStarted = System.currentTimeMillis();\n        final boolean documentValid = checkDocument();\n        Log.i(\"LOStartupPerf\", \"checkDocument_ms=\" + (System.currentTimeMillis() - checkStarted));\n        if (documentValid) {\n            final long postLoadStarted = System.currentTimeMillis();\n            postLoad();\n            Log.i(\"LOStartupPerf\", \"postLoad_total_ms=\" + (System.currentTimeMillis() - postLoadStarted));\n            mIsReady = true;")
+          replace_once(tile,
+              "        resetParts();",
+              "        final long resetPartsStarted = System.currentTimeMillis();\n        resetParts();\n        Log.i(\"LOStartupPerf\", \"resetParts_ms=\" + (System.currentTimeMillis() - resetPartsStarted));")
+          replace_once(tile,
+              "            mDocument.paintTile(image.getBuffer(), tileSize.width, tileSize.height, (int) twipX, (int) twipY, (int) twipWidth, (int) twipHeight);",
+              "            mDocument.paintTile(image.getBuffer(), tileSize.width, tileSize.height, (int) twipX, (int) twipY, (int) twipWidth, (int) twipHeight);\n            if (!mLoggedFirstPaintTile) {\n                mLoggedFirstPaintTile = true;\n                Log.i(\"LOStartupPerf\", \"first_paintTile_ms=\" + (System.currentTimeMillis() - objectCreationTime));\n            }")
+
+          thread = "android/source/src/java/org/libreoffice/LOKitThread.java"
+          replace_once(thread,
+              "    private void refresh(boolean resetZoomAndPosition) {\n        mLayerClient.clearAndResetlayers();",
+              "    private void refresh(boolean resetZoomAndPosition) {\n        final long refreshStarted = System.currentTimeMillis();\n        mLayerClient.clearAndResetlayers();")
+          replace_once(thread,
+              "        if (mTileProvider != null && mTileProvider.isSpreadsheet()) {\n            updateCalcHeaders();\n        }\n    }",
+              "        if (mTileProvider != null && mTileProvider.isSpreadsheet()) {\n            updateCalcHeaders();\n        }\n        Log.i(\"LOStartupPerf\", \"refresh_total_ms=\" + (System.currentTimeMillis() - refreshStarted));\n    }")
+          print("LOStartupPerf instrumentation inserted and verified.")
+          PY
+
           ./autogen.sh --enable-release-build --with-vendor=F-Droid \
             --with-android-package-name="org.documentfoundation.libreoffice.tvpoc.performance" \
             --with-android-ndk="$NDK" --with-android-sdk="$SDK" \
